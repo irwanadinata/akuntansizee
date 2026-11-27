@@ -58,8 +58,12 @@ test("PostgreSQL: nomor manual, posting langsung dan pengeditan jurnal atomik",{
    const legacy=await seedLegacyUnposted(db,admin.id,"2037-03-01",lines("20"));assert.equal((await snapshot(legacy.id)).postingStatus,"DRAFT");
    const row=await run("UPDATE",{id:legacy.id,version:legacy.version,journalNumber:"JU/LEGACY",date:"2037-03-01",description:"Catatan lama dilengkapi",lines:lines("25"),reason:"Melengkapi catatan lama"});assert.equal(row.status,"POSTED");assert.equal((await snapshot(row.id)).lines[0].debit.toFixed(0),"25");
   });
-  await t.test("akun kontrol manual diblokir, akun arsip tidak menerima penggunaan baru",async()=>{
-   for(const account of all.filter(a=>a.isControlAccount))await assert.rejects(run("CREATE",{journalNumber:"JU/"+account.code,date:"2037-04-01",description:"Kontrol tanpa subledger",lines:[{accountId:account.id,debit:"1",credit:"0"},lines("1")[1]]}),/Akun kontrol/);
+  await t.test("seluruh akun kontrol aktif dapat dijurnal manual, akun arsip tetap ditolak",async()=>{
+   for(const account of all.filter(a=>a.isControlAccount)){
+    const posted=await run("CREATE",{journalNumber:"JU/"+account.code,date:"2037-04-01",description:"Akun kontrol manual",lines:[{accountId:account.id,debit:"1",credit:"0"},lines("1")[1]]});
+    assert.equal(posted.status,"POSTED");assert.equal((await snapshot(posted.id)).lines[0].accountId,account.id);
+    await run("DELETE",{id:posted.id,version:posted.version});
+   }
    await db.account.update({where:{id:cash.id},data:{isActive:false,version:{increment:1}}});await assert.rejects(create("2037-04-01"),/nonaktif/);await db.account.update({where:{id:cash.id},data:{isActive:true,version:{increment:1}}});
   });
   await t.test("kontra dan nominal 20 digit tetap exact saat create dan edit",async()=>{

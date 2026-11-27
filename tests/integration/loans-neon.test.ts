@@ -77,11 +77,12 @@ test("Neon: Pinjaman Karyawan dan cicilan atomik", { skip: enabled ? false : "Bu
       const count = await db.loanPayment.count(); await assert.rejects(pay(entry.loanId, "100", "2037-05-03"), /historis negatif/); assert.equal(await db.loanPayment.count(), count);
       await pay(entry.loanId, "100", "2037-05-06"); assert.equal((await balance(entry.loanId)).remaining, "0");
     });
-    await t.test("posted immutable, manual kontrol/reversal diblokir, kas salah/nonaktif ditolak", async () => {
+    await t.test("posted immutable, pembalik diblokir, kontrol manual boleh, kas salah/nonaktif ditolak", async () => {
       const expense = await db.account.findFirstOrThrow({ where: { mainType: "EXPENSE" } }); await assert.rejects(create("10", "2037-06-01", { cashAccountId: expense.id }), /Kas\/Bank/);
       await assert.rejects(db.loan.update({ where: { id: loan.loanId }, data: { amount: "1", version: { increment: 1 } } })); await assert.rejects(db.loanPayment.delete({ where: { id: p1.id } }));
       const j = await db.journalEntry.findUniqueOrThrow({ where: { id: p1.journalId } }); await assert.rejects(executeJournalCommand(db, admin.id, "REVERSE", { id: j.id, version: j.version, date: "2037-06-01", reason: "Lewat manual", requestKey: randomUUID() }));
-      await assert.rejects(executeJournalCommand(db, admin.id, "CREATE", { journalNumber:"JU/CONTROL/ILLEGAL", date: "2037-06-01", description: "Kontrol manual ilegal", requestKey: randomUUID(), lines: [{ accountId: control.id, debit: "1", credit: "0" }, { accountId: cash.id, debit: "0", credit: "1" }] }));
+      const manual=await executeJournalCommand(db, admin.id, "CREATE", { journalNumber:"JU/CONTROL/MANUAL", date: "2037-06-01", description: "Kontrol manual", requestKey: randomUUID(), lines: [{ accountId: control.id, debit: "1", credit: "0" }, { accountId: cash.id, debit: "0", credit: "1" }] });
+      assert.equal(manual.status,"POSTED");await executeJournalCommand(db,admin.id,"DELETE",{id:manual.id,version:manual.version,requestKey:randomUUID()});
       await db.account.update({ where: { id: cash.id }, data: { isActive: false, version: { increment: 1 } } }); await assert.rejects(create("10", "2037-06-01"), /nonaktif/); await db.account.update({ where: { id: cash.id }, data: { isActive: true, version: { increment: 1 } } });
     });
     await t.test("collision PJM/CIC/JRN retry dibatasi, audit/nomor unik dan rollback", async () => {

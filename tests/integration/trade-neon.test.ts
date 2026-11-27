@@ -196,7 +196,7 @@ test("Neon: piutang customer dan utang supplier berasal dari jurnal POSTED atomi
         assert.equal((await balance(document.documentId)).remaining, "0");
       });
 
-      await check(`${kind}: dokumen/pembayaran immutable dan kontrol/reversal tidak dapat dilewati lewat jurnal manual`, async () => {
+      await check(`${kind}: dokumen/pembayaran immutable, pembalik diblokir dan kontrol manual boleh`, async () => {
         const { document, payment } = main[kind]!;
         await assert.rejects(db.tradeDocument.update({ where: { id: document.id }, data: { amount: "1", version: { increment: 1 } } }));
         await assert.rejects(db.tradePayment.update({ where: { id: payment.id }, data: { amount: "1", version: { increment: 1 } } }));
@@ -205,8 +205,9 @@ test("Neon: piutang customer dan utang supplier berasal dari jurnal POSTED atomi
           const journal = await db.journalEntry.findUniqueOrThrow({ where: { id: result.journalId } });
           await assert.rejects(executeJournalCommand(db, admin.id, "REVERSE", { id: journal.id, version: journal.version, date: "2037-06-20", reason: "Lewat jurnal manual", requestKey: randomUUID() }));
         }
-        await assert.rejects(executeJournalCommand(db, admin.id, "CREATE", { journalNumber:"JU/CONTROL/ILLEGAL", date: "2037-06-20", description: "Kontrol manual ilegal", requestKey: randomUUID(),
-          lines: [{ accountId: control.id, debit: "1", credit: "0" }, { accountId: bank.id, debit: "0", credit: "1" }] }));
+        const manual=await executeJournalCommand(db, admin.id, "CREATE", { journalNumber:"JU/CONTROL/"+kind, date: "2037-06-20", description: "Kontrol manual", requestKey: randomUUID(),
+          lines: [{ accountId: control.id, debit: "1", credit: "0" }, { accountId: bank.id, debit: "0", credit: "1" }] });
+        assert.equal(manual.status,"POSTED");await executeJournalCommand(db,admin.id,"DELETE",{id:manual.id,version:manual.version,requestKey:randomUUID()});
       });
 
       await check(`${kind}: collision ${documentPrefix}/${paymentPrefix}/JRN retry terbatas dan rollback`, async () => {

@@ -20,9 +20,10 @@ export function ReportDiagnostics({ report }: { report: FinancialReport }) {
     <p className="text-sm">Debit kumulatif {formatRupiah(data.trialDebit)} · Kredit {formatRupiah(data.trialCredit)} · Selisih {formatRupiah(data.trialDifference)}</p>
     <div className="overflow-x-auto"><table className="w-full min-w-[540px] text-sm">
       <caption className="sr-only">Rekonsiliasi akun kontrol sampai tanggal laporan</caption>
-      <thead><tr>{["Akun kontrol", "Buku Besar", "Rincian", "Selisih"].map(label => <th key={label} className="p-2 text-left last:text-right">{label}</th>)}</tr></thead>
-      <tbody>{data.reconciliations.map(row => <tr key={row.code} className="border-t"><td className="p-2">{row.name}</td>{[row.control, row.detail, row.difference].map((amount, i) => <td key={i} className="p-2 text-right tabular-nums">{formatRupiah(amount)}</td>)}</tr>)}</tbody>
+      <thead><tr>{["Akun kontrol", "Buku Besar", "Rincian modul", "Jurnal manual", "Selisih"].map(label => <th key={label} className="p-2 text-left last:text-right">{label}</th>)}</tr></thead>
+      <tbody>{data.reconciliations.map(row => <tr key={row.code} className="border-t"><td className="p-2">{row.name}</td>{[row.control, row.detail, row.manual, row.difference].map((amount, i) => <td key={i} className="p-2 text-right tabular-nums">{formatRupiah(amount)}</td>)}</tr>)}</tbody>
     </table></div>
+    <p className="text-sm text-muted-foreground">Saldo Buku Besar dicocokkan dengan rincian modul ditambah jurnal manual. Jurnal manual tidak membuat rincian customer, supplier, atau karyawan.</p>
     {data.invalidJournals.map(row => <p key={row.id} className="text-sm"><Link href={"/jurnal/" + row.id} className="text-destructive underline">Periksa {row.journalNumber}</Link></p>)}
   </section>;
 }

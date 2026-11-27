@@ -13,14 +13,14 @@ import { journalAction } from "@/app/(admin)/jurnal/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AccountSelect } from "@/components/coa/account-select";
+import { AccountSelect, type AccountChoice } from "@/components/coa/account-select";
 const formSchema = z.object({ ...journalFields, reason: z.string().trim().max(1000).default("") });
 const schema = formSchema.superRefine((value,ctx)=>{try{assertBalanced(value.lines);}catch(error){ctx.addIssue({code:"custom",path:["lines"],message:(error as Error).message});}});
 const openingSchema = formSchema.extend({ lines: z.array(journalLineSchema).min(1, "Isi minimal satu COA.").max(100) }).refine(value => new Set(value.lines.map(line => line.accountId)).size === value.lines.length, {path:["lines"], message:"Satu COA hanya boleh diisi satu kali."});
 type FormInput = z.input<typeof schema>;
 type FormOutput = z.output<typeof schema>;
 export type JournalInitial = FormInput & { id: string; version: number };
-export function JournalForm({ accounts, today, initial, fixedDate = false, perAccountOpening = false, returnHref }: { accounts: { id: string; code: string; name: string; normalBalance?: "DEBIT" | "CREDIT" }[]; today: string; initial?: JournalInitial; fixedDate?: boolean; perAccountOpening?: boolean; returnHref?: string }) {
+export function JournalForm({ accounts, today, initial, fixedDate = false, perAccountOpening = false, returnHref }: { accounts: (AccountChoice & { normalBalance?: "DEBIT" | "CREDIT" })[]; today: string; initial?: JournalInitial; fixedDate?: boolean; perAccountOpening?: boolean; returnHref?: string }) {
   const router = useRouter(), scopedHref=useFiscalHref(), request = useRef({ fingerprint: "", key: "" });
   const [pending, startTransition] = useTransition(), [message, setMessage] = useState("");
   const { register, control, handleSubmit, setValue, setError, reset, formState: { errors } } = useForm<FormInput, unknown, FormOutput>({ resolver: zodResolver(perAccountOpening ? openingSchema : schema),
@@ -29,6 +29,7 @@ export function JournalForm({ accounts, today, initial, fixedDate = false, perAc
   const lines = useWatch({ control, name: "lines" });
   function sum(side: "debit" | "credit") { try { return (lines ?? []).reduce((total, line) => total + BigInt(rupiah(line[side])), 0n); } catch { return 0n; } }
   const debit = sum("debit"), credit = sum("credit");
+  const hasAvailableAccounts = accounts.some(account => !account.unavailableReason);
   function openingAmount(index: number) {
     const side = accounts.find(account => account.id === lines[index]?.accountId)?.normalBalance === "CREDIT" ? "credit" : "debit";
     return lines[index]?.[side] ?? "";
@@ -53,7 +54,7 @@ export function JournalForm({ accounts, today, initial, fixedDate = false, perAc
     });
   }
   return <form className="space-y-6 rounded-xl border bg-card p-5" onSubmit={event => { void handleSubmit(submit)(event); }} noValidate>
-    <p className="rounded-lg bg-secondary p-4 text-sm">{perAccountOpening ? "Setiap COA memiliki saldo pembukaan sendiri. Gunakan Tambah COA untuk mengisi saldo BCA, BRI atau akun lainnya. Saldo akun yang sudah ada tetap dipertahankan; tanggal pembukaan tetap." : "Menu lanjutan untuk pencatatan akuntansi manual. Catat piutang customer, utang supplier dan pinjaman karyawan melalui menu masing-masing agar rincian dan saldo kontrol selalu cocok."}</p>
+    <p className="rounded-lg bg-secondary p-4 text-sm">{perAccountOpening ? "Setiap COA memiliki saldo pembukaan sendiri. Gunakan Tambah COA untuk mengisi saldo BCA, BRI atau akun lainnya. Saldo akun yang sudah ada tetap dipertahankan; tanggal pembukaan tetap." : "Jurnal manual dapat memakai seluruh COA aktif, termasuk akun utang, piutang, dan pinjaman. Isi keterangan untuk menjelaskan transaksi."}</p>
     {!perAccountOpening && <><div className="space-y-2"><Label htmlFor="journalNumber">Nomor jurnal</Label><Input id="journalNumber" {...register("journalNumber")} maxLength={40} placeholder="Contoh: JU/2026/001" autoComplete="off" /><p className="text-sm text-muted-foreground">Isi nomor yang unik. Huruf disimpan sebagai huruf besar.</p><p role="alert" className="text-sm text-destructive">{errors.journalNumber?.message}</p></div>
     <div className="grid gap-4 sm:grid-cols-[220px_1fr]"><div className="space-y-2"><Label htmlFor="date">Tanggal transaksi</Label><Input id="date" type="date" readOnly={fixedDate} {...register("date")} /><p role="alert" className="text-sm text-destructive">{errors.date?.message}</p></div>
       <div className="space-y-2"><Label htmlFor="description">Uraian jurnal</Label><Input id="description" {...register("description")} maxLength={2000} /><p role="alert" className="text-sm text-destructive">{errors.description?.message}</p></div></div></>}
@@ -84,10 +85,10 @@ export function JournalForm({ accounts, today, initial, fixedDate = false, perAc
     {!perAccountOpening && <Button type="button" variant="outline" disabled={fields.length >= 100 || pending} onClick={() => append({ accountId: "", debit: "", credit: "", description: "" })}>Tambah baris</Button>}
     <div className="rounded-lg border p-4 text-sm">{perAccountOpening ? <p>Saldo dicatat sesuai saldo normal COA tanpa akun lawan otomatis. Selisih neraca tetap ditampilkan bila saldo belum lengkap.</p> : <><p>Total debit: Rp {formatInteger(debit)} · Total kredit: Rp {formatInteger(credit)}</p><p className="mt-2">Selisih: Rp {formatInteger(debit - credit)}. Penyimpanan langsung memperbarui pembukuan. Total debit dan kredit harus seimbang dan positif.</p></>}</div>
     {initial && <div className="space-y-2"><Label htmlFor="reason">Alasan perubahan</Label><Input id="reason" {...register("reason")} maxLength={1000} /><p role="alert" className="text-sm text-destructive">{errors.reason?.message}</p></div>}
-    {accounts.length === 0 && <p className="text-sm text-destructive">Belum ada akun aktif yang dapat digunakan. Periksa COA sebelum menyimpan.</p>}
+    {!hasAvailableAccounts && <p className="text-sm text-destructive">Belum ada akun aktif yang dapat digunakan. Periksa COA sebelum menyimpan.</p>}
     {message && <p role="status" className="rounded-lg border p-3 text-sm">{message}</p>}
     <div className="flex flex-col gap-3 sm:flex-row">
-      <Button loading={pending} type="submit" disabled={pending || !accounts.length}>{pending ? "Menyimpan…" : perAccountOpening ? "Simpan saldo pembukaan" : initial ? "Simpan Perubahan" : "Simpan & Posting"}</Button>
+      <Button loading={pending} type="submit" disabled={pending || !hasAvailableAccounts}>{pending ? "Menyimpan…" : perAccountOpening ? "Simpan saldo pembukaan" : initial ? "Simpan Perubahan" : "Simpan & Posting"}</Button>
       {returnHref ? <Button type="button" variant="outline" disabled={pending} onClick={() => { reset(); setMessage(""); }}>Batalkan perubahan</Button>
         : <Button asChild variant="outline"><Link href={initial ? "/jurnal/" + initial.id : "/jurnal"}>Batal</Link></Button>}
     </div>

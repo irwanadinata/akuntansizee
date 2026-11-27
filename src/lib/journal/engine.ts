@@ -55,13 +55,13 @@ async function lockedEntry(tx: Tx, id: string, version: number) {
   if (entry.version !== version) throw new JournalError("Jurnal sudah berubah. Muat ulang halaman sebelum melanjutkan.");
   return entry;
 }
-export async function accounts(tx: Tx, lines: JournalLineInput[], allowedControlId?: string) {
+export async function accounts(tx: Tx, lines: JournalLineInput[], allowedControlId?: string, allowManualControls = false) {
   const ids = [...new Set(lines.map(line => line.accountId))].sort();
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Account" WHERE "id" IN (${Prisma.join(ids.map(id => Prisma.sql`${id}::uuid`))}) ORDER BY "id" FOR UPDATE`);
   const rows = await tx.account.findMany({ where: { id: { in: ids } } });
   if (rows.length !== ids.length) throw new JournalError("Ada akun yang tidak ditemukan.");
   for (const account of rows) {
-    if (account.isControlAccount && account.id !== allowedControlId) throw new JournalError("Akun kontrol piutang/utang/pinjaman tidak boleh dijurnal manual. Gunakan modul dengan rincian subledger.");
+    if (account.isControlAccount && account.id !== allowedControlId && !allowManualControls) throw new JournalError("Akun kontrol tidak sesuai dengan transaksi ini. Gunakan akun untuk modul yang bersangkutan.");
     if (!account.isActive || (account.requiresReview && !account.reviewedAt)) throw new JournalError("Akun nonaktif atau belum direview tidak dapat dipakai.");
   }
 }
@@ -93,7 +93,7 @@ export async function updatePostedJournal(tx: Tx, actorId: string,
   const date = asDate(input.date), year = await openYear(tx, date);
   const opening = await tx.openingJournal.findUnique({ where: {journalEntryId: entry.id} });
   if (!opening?.perAccount) assertBalanced(input.lines);
-  await accounts(tx, input.lines, allowedControlId);
+  await accounts(tx, input.lines, allowedControlId, entry.sourceType === "MANUAL" && !opening);
   if (opening) {
     if (date.getTime() !== opening.cutoverDate.getTime()) throw new JournalError("Tanggal cutover saldo pembukaan tetap. Ubah nominal atau akun pada tanggal pembukaan yang sama.");
     if (new Set(input.lines.map(line => line.accountId)).size !== input.lines.length) throw new JournalError("Saldo pembukaan per akun harus neto, tanpa akun berulang.");
@@ -124,7 +124,7 @@ export async function executeJournalCommand(db: PrismaClient, actorId: string, r
     const input = createJournalSchema.parse(raw);
     return command(db, actorId, operation, input.requestKey, input, async tx => {
       const date = asDate(input.date), year = await openYear(tx, date);
-      await accounts(tx, input.lines);
+      await accounts(tx, input.lines, undefined, true);
       const entry = await tx.journalEntry.create({ data: { journalNumber: await reserve(tx, now, number, input.journalNumber), date,
         description: input.description, fiscalYearId: year.id, createdById: actorId } });
       await writeLines(tx, entry.id, input.lines);

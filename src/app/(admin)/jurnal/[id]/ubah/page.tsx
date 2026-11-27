@@ -8,6 +8,7 @@ import { journalChoices } from "@/lib/journal/queries";
 import { cashChoices,counterChoices } from "@/lib/trade/queries";
 import { dateString,jakartaDate } from "@/lib/accounting/dates";
 import { JournalForm } from "@/components/journal/journal-form";
+import type { AccountChoice } from "@/components/coa/account-select";
 import { SourceEditForm } from "@/components/journal/source-edit-form";
 import type { SourceEditInput } from "@/lib/journal/source-validation";
 import { openingChoices } from "@/lib/opening/queries";
@@ -20,7 +21,7 @@ export default async function EditJournalPage({params}:{params:Promise<{id:strin
  if(entry.status==="REVERSED"||entry.sourceType==="REVERSAL")return <div className="space-y-4"><h1 className="text-2xl font-semibold">Riwayat jurnal</h1><p>Jurnal yang sudah dibatalkan pada versi sebelumnya tetap tersimpan dan tidak dapat diedit.</p><Link href={"/jurnal/"+id} className="text-primary underline">Kembali ke rincian</Link></div>;
  const header=<header className="space-y-2"><Link href={"/jurnal/"+id} className="text-sm text-primary underline">Kembali ke rincian jurnal</Link><h1 className="text-2xl font-semibold">{entry.openingJournal?.perAccount?"Ubah saldo pembukaan":"Ubah jurnal"}</h1><p className="break-all font-mono text-sm">{entry.journalNumber}</p></header>;
  if(entry.sourceType==="MANUAL"){
-  const choices:{id:string;code:string;name:string;normalBalance?:"DEBIT"|"CREDIT"}[]=entry.openingJournal?.perAccount
+  const choices:(AccountChoice & {normalBalance?:"DEBIT"|"CREDIT"})[]=entry.openingJournal?.perAccount
    ? await openingChoices(db)
    : await journalChoices(db);
   for(const line of entry.lines)if(!choices.some(account=>account.id===line.accountId))choices.push({id:line.account.id,code:line.account.code,name:line.account.name+" (pilih akun aktif untuk menyimpan)",normalBalance:line.account.normalBalance});

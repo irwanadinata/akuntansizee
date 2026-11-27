@@ -29,6 +29,7 @@ export async function saveAccountAction(payload: unknown): Promise<CoaActionResu
       if (data.target) await editAccountInTransaction(tx, admin.id, data.target.id, data.target.version, data.account);
       else await createAccountInTransaction(tx, admin.id, data.account);
     });
+    revalidatePath("/", "layout");
     revalidatePath("/coa");
     if (data.target) revalidatePath("/coa/" + data.target.id);
     return { ok: true, message: data.target ? "Perubahan akun berhasil disimpan." : "Akun berhasil ditambahkan." };
@@ -43,6 +44,7 @@ export async function changeAccountAction(payload: unknown): Promise<CoaActionRe
       if (data.operation === "delete") await deleteAccountInTransaction(tx, admin.id, data.id, data.version, data.confirmation);
       else await setAccountActiveInTransaction(tx, admin.id, data.id, data.version, data.operation === "activate");
     });
+    revalidatePath("/", "layout");
     revalidatePath("/coa"); revalidatePath("/coa/" + data.id);
     return { ok: true, message: data.operation === "delete" ? "Akun yang belum digunakan berhasil dihapus." : data.operation === "archive" ? "Akun dinonaktifkan. Riwayat tetap tersimpan." : "Akun diaktifkan." };
   } catch (error) { return safeError(error); }

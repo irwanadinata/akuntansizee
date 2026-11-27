@@ -5,7 +5,7 @@ import { Check, ChevronsUpDown, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-export type AccountChoice = { id: string; code: string; name: string; group?: string };
+export type AccountChoice = { id: string; code: string; name: string; group?: string; unavailableReason?: string };
 type Props = {
   accounts: AccountChoice[];
   value: string;
@@ -34,6 +34,7 @@ export function AccountSelect({ accounts, value, onChange, onBlur, ref, id, name
   const selected = accounts.find(account => account.id === value);
   const terms = query.trim().toLocaleLowerCase("id-ID").split(/\s+/).filter(Boolean);
   const matches = accounts.filter(account => terms.every(term => `${account.code} ${account.name} ${account.group ?? ""}`.toLocaleLowerCase("id-ID").includes(term)));
+  const availableCount = matches.filter(account => !account.unavailableReason).length;
   const activeIndex = Math.min(active, Math.max(0, matches.length - 1));
 
   const position = useCallback(() => {
@@ -76,6 +77,8 @@ export function AccountSelect({ accounts, value, onChange, onBlur, ref, id, name
   }
 
   function choose(accountId: string) {
+    const account = accounts.find(account => account.id === accountId);
+    if (!account || account.unavailableReason) return;
     onChange(accountId);
     close(true);
   }
@@ -137,12 +140,13 @@ export function AccountSelect({ accounts, value, onChange, onBlur, ref, id, name
           value={query} onChange={event => { setQuery(event.target.value); setActive(0); if (list.current) list.current.scrollTop = 0; }} onKeyDown={searchKey}
           placeholder="Cari kode atau nama akun…" autoComplete="off" className="pl-9" />
       </div>
-      <p role="status" className="px-2 py-2 text-xs text-muted-foreground">{matches.length ? `${matches.length} akun tersedia` : "Akun tidak ditemukan. Coba kode atau nama lain."}</p>
+      <p role="status" className="px-2 py-2 text-xs text-muted-foreground">{!matches.length ? "Akun tidak ditemukan. Coba kode atau nama lain." : availableCount === matches.length ? `${matches.length} akun tersedia` : `${matches.length} akun ditemukan · ${availableCount} dapat dipilih`}</p>
       <div id={listId} ref={list} role="listbox" aria-label="Daftar akun" className="overflow-y-auto overscroll-contain" style={{ maxHeight: "var(--account-list-height, 272px)" }}>
         {matches.map((account, index) => <button key={account.id} id={`${listId}-${index}`} type="button" role="option" tabIndex={-1} aria-selected={account.id === value}
-          className={cn("flex w-full items-start gap-2 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-accent", index === activeIndex && "bg-accent")}
+          aria-disabled={Boolean(account.unavailableReason)} aria-describedby={account.unavailableReason ? `${listId}-${index}-reason` : undefined}
+          className={cn("flex w-full items-start gap-2 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-accent aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground", index === activeIndex && "bg-accent")}
           onMouseDown={event => event.preventDefault()} onPointerMove={() => setActive(index)} onClick={() => choose(account.id)}>
-          <span className="min-w-0 flex-1"><span className="block break-words">{account.code} · {account.name}</span>{account.group && <span className="mt-0.5 block text-xs text-muted-foreground">{account.group}</span>}</span>
+          <span className="min-w-0 flex-1"><span className="block break-words">{account.code} · {account.name}</span>{account.group && <span className="mt-0.5 block text-xs text-muted-foreground">{account.group}</span>}{account.unavailableReason && <span id={`${listId}-${index}-reason`} className="mt-1 block text-xs leading-relaxed">{account.unavailableReason}</span>}</span>
           {account.id === value && <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />}
         </button>)}
       </div>

@@ -17,5 +17,12 @@ export async function journalList(db: PrismaClient, filters: z.infer<typeof jour
   }, { isolationLevel: "RepeatableRead" });
 }
 export async function journalChoices(db: PrismaClient) {
-  return db.account.findMany({ where: { isActive: true, isControlAccount: false, OR: [{ requiresReview: false }, { reviewedAt: { not: null } }] }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true } });
+  const accounts = await db.account.findMany({ orderBy: { code: "asc" },
+    select: { id: true, code: true, name: true, isActive: true, requiresReview: true, reviewedAt: true } });
+  return accounts.map(account => {
+    let unavailableReason: string | undefined;
+    if (!account.isActive) unavailableReason = "Akun nonaktif. Aktifkan melalui daftar COA.";
+    else if (account.requiresReview && !account.reviewedAt) unavailableReason = "Klasifikasi akun belum disetujui. Periksa melalui daftar COA.";
+    return { id: account.id, code: account.code, name: account.name, unavailableReason };
+  });
 }
