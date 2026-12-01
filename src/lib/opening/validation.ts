@@ -31,7 +31,6 @@ export function openingLines(input:OpeningInput){
   assertBalanced(lines);return lines;
 }
 export function assertOpeningAccount(account:Omit<Classification,"reportGroup">&{reportGroup:string;isActive:boolean;requiresReview:boolean;reviewedAt:Date|null}){
-  if(account.isControlAccount)throw new JournalError("Akun kontrol Piutang Usaha, Utang Usaha dan Piutang Karyawan memerlukan rincian migrasi subledger; tidak dapat diisi melalui saldo pembukaan manual ini.");
   if(!account.isActive||(account.requiresReview&&!account.reviewedAt))throw new JournalError("Saldo pembukaan hanya menerima akun aktif. Akun yang wajib direview harus disetujui terlebih dahulu melalui COA.");
   const {mainType,reportGroup,normalBalance,isContra,isControlAccount}=account;
   if(!classificationSchema.safeParse({mainType,reportGroup,normalBalance,isContra,isControlAccount}).success)throw new JournalError("Klasifikasi akun belum sah untuk saldo pembukaan.");

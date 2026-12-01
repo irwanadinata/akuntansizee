@@ -24,9 +24,21 @@ test("cutover/referensi/akun neto/preview/konfirmasi/kunci wajib; field saldo ma
   for(const extra of[{cutoverDate:"2037-02-30"},{verificationNote:""},{lines:[value.lines[0],value.lines[0]]},{balance:"1"}])assert.equal(openingFields.safeParse({...value,...extra}).success,false);
   for(const extra of[{confirmed:false},{confirmed:undefined},{previewHash:""},{requestKey:""},{lines:[value.lines[0],value.lines[0]]}])assert.equal(postOpeningSchema.safeParse({...post,...extra}).success,false);
 });
-test("akun pembukaan wajib aktif, review wajib disetujui, klasifikasi sah dan tidak boleh kontrol",()=>{
+test("akun pembukaan wajib aktif, review wajib disetujui dan klasifikasi sah",()=>{
   const account={mainType:"ASSET" as const,reportGroup:"FIXED_ASSET",normalBalance:"CREDIT" as const,isContra:true,isControlAccount:false,isActive:true,requiresReview:true,reviewedAt:new Date()};assert.doesNotThrow(()=>assertOpeningAccount(account));
-  assert.throws(()=>assertOpeningAccount({...account,reviewedAt:null}),/disetujui/);assert.throws(()=>assertOpeningAccount({...account,isActive:false}),/aktif/);assert.throws(()=>assertOpeningAccount({...account,isControlAccount:true}),/subledger/);assert.throws(()=>assertOpeningAccount({...account,reportGroup:"CAPITAL"}),/Klasifikasi/);
+  assert.throws(()=>assertOpeningAccount({...account,reviewedAt:null}),/disetujui/);assert.throws(()=>assertOpeningAccount({...account,isActive:false}),/aktif/);assert.throws(()=>assertOpeningAccount({...account,isControlAccount:true}),/Klasifikasi/);assert.throws(()=>assertOpeningAccount({...account,reportGroup:"CAPITAL"}),/Klasifikasi/);
+});
+test("Piutang Usaha dan Hutang Usaha aktif yang disetujui dapat diisi saldo pembukaan",()=>{
+  const base={isControlAccount:true,isContra:false,isActive:true,requiresReview:true,reviewedAt:new Date()};
+  for(const classification of [
+    {mainType:"ASSET",reportGroup:"RECEIVABLE",normalBalance:"DEBIT"},
+    {mainType:"LIABILITY",reportGroup:"CURRENT_LIABILITY",normalBalance:"CREDIT"},
+  ] as const){
+    const account={...base,...classification};
+    assert.doesNotThrow(()=>assertOpeningAccount(account));
+    assert.throws(()=>assertOpeningAccount({...account,isActive:false}),/aktif/);
+    assert.throws(()=>assertOpeningAccount({...account,reviewedAt:null}),/disetujui/);
+  }
 });
 test("Bank Central Asia 1 dan 2 yang aktif tanpa review wajib tetap dapat dipakai untuk pembukaan",()=>{
   const base={mainType:"ASSET" as const,normalBalance:"DEBIT" as const,isContra:false,isControlAccount:false,isActive:true,requiresReview:false,reviewedAt:null};

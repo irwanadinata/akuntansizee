@@ -114,16 +114,77 @@ test("Neon: dua COA Bank Central Asia buatan admin tampil dan tersimpan tanpa re
     const pending=await db.account.create({data:{code:"1198.2",name:"Perlu review",mainType:"ASSET",reportGroup:"CASH_BANK",normalBalance:"DEBIT",requiresReview:true,isActive:false}});
     const control=await db.account.create({data:{code:"1121.1",name:"Piutang Usaha",mainType:"ASSET",reportGroup:"RECEIVABLE",normalBalance:"DEBIT",isControlAccount:true,requiresReview:true,reviewedAt:new Date()}});
     const choices=await openingChoices(db);
-    assert.deepEqual(choices.map(account=>account.name),["Bank Central Asia 1","Bank Central Asia 2"]);
-    for(const account of [inactive,pending,control])assert.ok(!choices.some(choice=>choice.id===account.id));
+    assert.deepEqual(choices.map(account=>account.name),["Bank Central Asia 1","Bank Central Asia 2","Piutang Usaha"]);
+    for(const account of [inactive,pending])assert.ok(!choices.some(choice=>choice.id===account.id));
     const preview=await previewOpening(db,{perAccount:true,fiscalYearId:fiscal.id,cutoverDate:"2037-01-01",verificationNote:"",lines:[{accountId:bca1.id,amount:"10000000"},{accountId:bca2.id,amount:"20000000"}]});
     const saved=await postOpening(db,admin.id,{...preview.input,previewHash:preview.previewHash,confirmed:true,requestKey:randomUUID()});
     const entry=await db.journalEntry.findUniqueOrThrow({where:{id:saved.id},include:{lines:true}});
     assert.equal(entry.lines.length,2);assert.equal(entry.lines.find(line=>line.accountId===bca1.id)?.debit.toFixed(0),"10000000");assert.equal(entry.lines.find(line=>line.accountId===bca2.id)?.debit.toFixed(0),"20000000");
     await executeJournalCommand(db,admin.id,"UPDATE",{id:entry.id,version:entry.version,journalNumber:entry.journalNumber,date:"2037-01-01",description:"Koreksi saldo BCA",reason:"Rekening koran diperiksa kembali",requestKey:randomUUID(),lines:[{accountId:bca1.id,debit:"11000000",credit:"0"},{accountId:bca2.id,debit:"21000000",credit:"0"}]});
     assert.equal((await ledgerReport(db,{accountId:bca2.id,from:"2037-01-01",to:"2037-12-31"})).closing,"21000000");
-    assert.deepEqual((await openingChoices(db)).map(account=>account.id),[bca1.id,bca2.id]);
+    assert.deepEqual((await openingChoices(db)).map(account=>account.id),[bca1.id,bca2.id,control.id]);
     assert.equal((await db.account.findUniqueOrThrow({where:{id:bca1.id}})).reviewedAt,null);
     assert.equal((await db.account.findUniqueOrThrow({where:{id:bca2.id}})).reviewedAt,null);
   }finally{await isolated.cleanup();}
+});
+
+for (const perAccount of [true, false]) test(`Neon: Piutang Usaha dan Hutang Usaha pada pembukaan ${perAccount ? "per COA" : "lama seimbang"}`, {
+  skip: enabled ? false : "Butuh database test terisolasi.", timeout: 180000,
+}, async () => {
+  const isolated = await isolatedNeon(process.env.OPENING_TEST_DIRECT_URL || process.env.DIRECT_URL!), { db } = isolated;
+  try {
+    const admin = await db.adminUser.create({ data: { email: "opening-control@example.invalid", passwordHash: "test-disabled-" + randomUUID() } });
+    const fiscal = await db.fiscalYear.create({ data: { year: 2037, startDate: new Date("2037-01-01"), endDate: new Date("2037-12-31") } });
+    const receivable = await db.account.create({ data: { code: "1121.1", name: "Piutang Usaha", mainType: "ASSET", reportGroup: "RECEIVABLE", normalBalance: "DEBIT", isControlAccount: true, requiresReview: true, reviewedAt: new Date() } });
+    const payable = await db.account.create({ data: { code: "2110.1", name: "Hutang Usaha", mainType: "LIABILITY", reportGroup: "CURRENT_LIABILITY", normalBalance: "CREDIT", isControlAccount: true, requiresReview: true, reviewedAt: new Date() } });
+    const cash = await db.account.create({ data: { code: "1112.1", name: "Bank", mainType: "ASSET", reportGroup: "CASH_BANK", normalBalance: "DEBIT" } });
+    const capital = await db.account.create({ data: { code: "3100.1", name: "Modal", mainType: "EQUITY", reportGroup: "CAPITAL", normalBalance: "CREDIT" } });
+    const choices = await openingChoices(db);
+    for (const account of [receivable, payable]) {
+      const choice = choices.find(choice => choice.id === account.id);
+      assert.equal(choice?.name, account.name);
+      assert.equal(choice?.isControlAccount, true);
+    }
+    const lines = [{ accountId: receivable.id, side: "DEBIT", amount: "2000000" }, { accountId: payable.id, side: "CREDIT", amount: "2000000" }];
+    const raw = { fiscalYearId: fiscal.id, cutoverDate: "2037-01-01", verificationNote: "Saldo awal akun kontrol disahkan", ...(perAccount ? { perAccount: true, lines: lines.map(({ accountId, amount }) => ({ accountId, amount })) } : { lines }) };
+    const preview = await previewOpening(db, raw);
+    assert.deepEqual(preview.lines.map(line => ({ name: line.name, side: line.side, amount: line.amount })), [
+      { name: "Piutang Usaha", side: "DEBIT", amount: "2000000" }, { name: "Hutang Usaha", side: "CREDIT", amount: "2000000" },
+    ]);
+    assert.equal(await db.journalEntry.count(), 0, "Preview tidak menulis saldo.");
+    const payload = { ...preview.input, previewHash: preview.previewHash, confirmed: true, requestKey: randomUUID() };
+    const saved = await postOpening(db, admin.id, payload);
+    assert.deepEqual(await postOpening(db, admin.id, payload), saved);
+    assert.equal((await db.openingJournal.findUniqueOrThrow({ where: { id: saved.openingId } })).perAccount, perAccount);
+    let entry = await db.journalEntry.findUniqueOrThrow({ where: { id: saved.id }, include: { lines: { orderBy: { lineNo: "asc" } } } });
+    assert.equal(entry.lines.find(line => line.accountId === receivable.id)?.debit.toFixed(0), "2000000");
+    assert.equal(entry.lines.find(line => line.accountId === payable.id)?.credit.toFixed(0), "2000000");
+    const initialLines = entry.lines.map(line => ({ accountId: line.accountId, debit: line.debit.toFixed(0), credit: line.credit.toFixed(0) }));
+    await executeJournalCommand(db, admin.id, "UPDATE", {
+      id: entry.id, version: entry.version, journalNumber: entry.journalNumber, date: "2037-01-01", description: "Lengkapi dan koreksi saldo pembukaan", reason: "Sesuai saldo awal yang disahkan", requestKey: randomUUID(),
+      lines: [...initialLines.map(line => ({ ...line, debit: line.debit === "0" ? "0" : "3000000", credit: line.credit === "0" ? "0" : "3000000" })), { accountId: cash.id, debit: "10000000", credit: "0" }, { accountId: capital.id, debit: "0", credit: "10000000" }],
+    });
+    entry = await db.journalEntry.findUniqueOrThrow({ where: { id: saved.id }, include: { lines: { orderBy: { lineNo: "asc" } } } });
+    assert.equal(entry.lines.length, 4);
+    assert.equal(await db.journalEntry.count(), 1);
+    assert.equal(await db.openingJournal.count(), 1);
+    assert.equal(await db.auditEvent.count({ where: { entityId: saved.id, action: "EDITED" } }), 1);
+    for (const account of [receivable, payable]) {
+      const ledger = await ledgerReport(db, { accountId: account.id, from: "2037-01-02", to: "2037-12-31" });
+      assert.equal(ledger.opening, "3000000");
+      assert.equal(ledger.closing, "3000000");
+      const current = await db.account.findUniqueOrThrow({ where: { id: account.id } });
+      assert.equal(current.isControlAccount, true);
+      assert.equal(current.reviewedAt?.getTime(), account.reviewedAt?.getTime());
+    }
+    const report = await financialReport(db, { year: 2037, from: "2037-01-01", to: "2037-12-31" });
+    assert.equal(report.balance.totalAssets, "13000000");
+    assert.equal(report.balance.difference, "0");
+    assert.equal(report.diagnostics.canUse, true);
+    for (const account of [receivable, payable]) {
+      const control = report.diagnostics.reconciliations.find(row => row.code === account.code)!;
+      assert.deepEqual({ control: control.control, detail: control.detail, manual: control.manual, difference: control.difference }, { control: "3000000", detail: "0", manual: "3000000", difference: "0" });
+    }
+    assert.equal(await db.tradeDocument.count(), 0, "Saldo awal tidak membuat rincian customer atau supplier otomatis.");
+  } finally { await isolated.cleanup(); }
 });

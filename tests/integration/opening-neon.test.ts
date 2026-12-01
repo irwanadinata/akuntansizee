@@ -50,7 +50,7 @@ test("Neon: saldo pembukaan opsional, terverifikasi, atomik dan sekali per perus
       await assert.rejects(previewOpening(db,{...raw,fiscalYearId:locked.id,cutoverDate:"2038-01-01"}),/terkunci/);await assert.rejects(failPost(postRaw({fiscalYearId:locked.id,cutoverDate:"2038-01-01"})),/terkunci/);
       assert.deepEqual(await counts(),before);
     });
-    await t.test("akun belum disetujui dan ketiga kontrol ditolak tanpa merusak rekonsiliasi",async()=>{
+    await t.test("akun belum disetujui ditolak; akun kontrol disetujui dapat dipratinjau tanpa menulis saldo",async()=>{
       const pending=await db.account.create({data:{code:"9900.1",name:"Akun uji belum disahkan",mainType:"ASSET",reportGroup:"CURRENT_ASSET",normalBalance:"DEBIT",requiresReview:true,isActive:false}});
       const value={...raw,lines:raw.lines.map((line,index)=>index===0?{...line,accountId:pending.id}:line)},before=await counts();
       await assert.rejects(previewOpening(db,value),/nonaktif|disetujui/);await assert.rejects(failPost(postRaw({lines:value.lines})),/nonaktif|disetujui/);
@@ -63,7 +63,10 @@ test("Neon: saldo pembukaan opsional, terverifikasi, atomik dan sekali per perus
         await tx.journalEntry.update({where:{id:entry.id},data:{status:"POSTED",postingStatus:"POSTED",postedAt:new Date(),postedById:admin.id,version:{increment:1}}});
         await audit(tx,admin.id,entry.id,"POSTED",{journalNumber:entry.journalNumber});await audit(tx,admin.id,marker.id,"OPENING_POSTED",{confirmed:true},"OPENING");
       }),/nonaktif|aktif|disetujui/);
-      for(const account of all.filter(a=>a.isControlAccount))await assert.rejects(previewOpening(db,{...raw,lines:raw.lines.map((line,index)=>index===0?{...line,accountId:account.id}:line)}),/kontrol/);
+      for(const account of all.filter(a=>a.isControlAccount)){
+        const preview=await previewOpening(db,{perAccount:true,fiscalYearId:fiscal.id,cutoverDate:raw.cutoverDate,verificationNote:raw.verificationNote,lines:[{accountId:account.id,amount:"100"}]});
+        assert.equal(preview.lines[0].side,account.normalBalance);assert.equal(preview.lines[0].amount,"100");
+      }
       assert.deepEqual(await counts(),before);
       const approved=await db.$transaction(tx=>editAccountInTransaction(tx,admin.id,pending.id,pending.version,{code:pending.code,name:pending.name,description:"",mainType:"ASSET",reportGroup:"CURRENT_ASSET",normalBalance:"DEBIT",isContra:false,isControlAccount:false,isActive:true,requiresReview:false,reviewConfirmed:true,reviewReason:""}));assert.ok(approved.reviewedAt);assert.equal((await previewOpening(db,value)).totalDebit,"3000000");
     });

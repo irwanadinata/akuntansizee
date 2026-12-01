@@ -93,7 +93,7 @@ export async function updatePostedJournal(tx: Tx, actorId: string,
   const date = asDate(input.date), year = await openYear(tx, date);
   const opening = await tx.openingJournal.findUnique({ where: {journalEntryId: entry.id} });
   if (!opening?.perAccount) assertBalanced(input.lines);
-  await accounts(tx, input.lines, allowedControlId, entry.sourceType === "MANUAL" && !opening);
+  await accounts(tx, input.lines, allowedControlId, entry.sourceType === "MANUAL");
   if (opening) {
     if (date.getTime() !== opening.cutoverDate.getTime()) throw new JournalError("Tanggal cutover saldo pembukaan tetap. Ubah nominal atau akun pada tanggal pembukaan yang sama.");
     if (new Set(input.lines.map(line => line.accountId)).size !== input.lines.length) throw new JournalError("Saldo pembukaan per akun harus neto, tanpa akun berulang.");

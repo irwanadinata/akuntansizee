@@ -13,7 +13,7 @@ async function prepare(tx:Prisma.TransactionClient,input:AnyOpeningInput){
   if(await tx.openingJournal.findUnique({where:{singletonKey:1}}))throw new JournalError("Saldo pembukaan sudah pernah dicatat. Impor ulang dengan tanggal atau kunci baru tetap ditolak; periksa jurnal pembukaan yang tersimpan.");
   if(year.id!==input.fiscalYearId)throw new JournalError("Tanggal cutover harus berada pada Tahun Buku aktif yang dipilih.");
   // Lock and validate the selected accounts before resolving their normal sides.
-  await accounts(tx,input.lines.map(line=>({accountId:line.accountId,debit:line.amount,credit:"0",description:"Saldo pembukaan per COA"})));
+  await accounts(tx,input.lines.map(line=>({accountId:line.accountId,debit:line.amount,credit:"0",description:"Saldo pembukaan per COA"})),undefined,true);
   const rows=await tx.account.findMany({where:{id:{in:input.lines.map(line=>line.accountId)}},orderBy:{id:"asc"}});
   rows.forEach(assertOpeningAccount);
   const lines=isPerAccountOpening(input)?input.lines.map(line=>{
